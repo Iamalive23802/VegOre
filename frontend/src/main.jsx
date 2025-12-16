@@ -55,10 +55,24 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+// Wrap app conditionally - only use GoogleOAuthProvider if client ID is configured
+const AppWrapper = ({ children }) => {
+  if (googleClientId && googleClientId !== 'your_google_client_id_here') {
+    return (
+      <GoogleOAuthProvider clientId={googleClientId}>
+        {children}
+      </GoogleOAuthProvider>
+    );
+  }
+  return <>{children}</>;
+};
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <BrowserRouter>
-      <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
+      <AppWrapper>
         <FoodProvider>
           <CartProvider>
             <SubscriptionProvider>
@@ -73,7 +87,7 @@ createRoot(document.getElementById("root")).render(
             </SubscriptionProvider>
           </CartProvider>
         </FoodProvider>
-      </GoogleOAuthProvider>
+      </AppWrapper>
     </BrowserRouter>
   </StrictMode>
 );

@@ -302,6 +302,7 @@ export default function CheckoutModal({ items, total, onClose, onSuccess }) {
   const [addresses, setAddresses] = useState([]);
   const [user, setUser] = useState(null);
   const [saveAddress, setSaveAddress] = useState(true); // New state to save address
+  const [paymentMethod, setPaymentMethod] = useState("cod"); // "cod" or "online"
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -407,43 +408,163 @@ export default function CheckoutModal({ items, total, onClose, onSuccess }) {
         landmark: form.landmark,
       };
 
-      const payload = {
-        items: items.map((it) => ({ 
-          dishId: it.id, 
-          name: it.name, 
-          price: it.price, 
-          qty: it.qty || 1 
-        })),
-        total,
-        address: addressData,
-        name: form.name,
-        email: form.email,
-        phone: form.phone,
-        payment: { provider: "offline_mock", status: "pending" }
+      // If Cash on Delivery, create order directly and return
+      if (paymentMethod === "cod") {
+        const payload = {
+          items: items.map((it) => ({
+            dishId: it.id,
+            name: it.name,
+            price: it.price,
+            qty: it.qty || 1,
+          })),
+          total,
+          address: addressData,
+          name: form.name,
+          email: form.email,
+          phone: form.phone,
+          payment: { provider: "cod", status: "pending" },
+        };
+
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers.token = token;
+
+        const res = await axios.post(`${BACKEND_URL}/api/orders/create`, payload, { headers });
+
+        if (res.data.success) {
+          if (saveAddress && token) {
+            await saveAddressToDatabase(addressData);
+          }
+          toast.success("Order placed with Cash on Delivery.");
+          clearCart();
+          onSuccess && onSuccess(res.data.order);
+          onClose && onClose();
+        } else {
+          toast.error(res.data.message || "Failed to create order");
+        }
+        setLoading(false);
+        return;
+      }
+
+      // Step 1: Create Razorpay order for online payment
+      if (!import.meta.env.VITE_RAZORPAY_KEY_ID) {
+        toast.error("Online payment unavailable. Please choose Cash on Delivery.");
+        setLoading(false);
+        return;
+      }
+
+      const razorpayOrderRes = await axios.post(
+        `${BACKEND_URL}/api/payment/create-order`,
+        {
+          amount: total,
+          currency: "INR",
+          receipt: `order_${Date.now()}`,
+          notes: {
+            name: form.name,
+            email: form.email,
+            phone: form.phone,
+          },
+        }
+      );
+
+      if (!razorpayOrderRes.data.success) {
+        toast.error("Failed to initialize payment");
+        setLoading(false);
+        return;
+      }
+
+      const razorpayOrder = razorpayOrderRes.data.order;
+
+      // Step 2: Initialize Razorpay checkout
+      const options = {
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        name: "VegOre",
+        description: `Order for ${items.length} item(s)`,
+        order_id: razorpayOrder.id,
+        handler: async function (response) {
+          try {
+            // Step 3: Verify payment
+            const verifyRes = await axios.post(
+              `${BACKEND_URL}/api/payment/verify`,
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }
+            );
+
+            if (verifyRes.data.success && verifyRes.data.verified) {
+              // Step 4: Create order in database with payment details
+              const payload = {
+                items: items.map((it) => ({ 
+                  dishId: it.id, 
+                  name: it.name, 
+                  price: it.price, 
+                  qty: it.qty || 1 
+                })),
+                total,
+                address: addressData,
+                name: form.name,
+                email: form.email,
+                phone: form.phone,
+                payment: {
+                  provider: "razorpay",
+                  status: "paid",
+                  id: response.razorpay_payment_id,
+                  orderId: response.razorpay_order_id,
+                }
+              };
+
+              const headers = { "Content-Type": "application/json" };
+              if (token) headers.token = token;
+              
+              const orderRes = await axios.post(`${BACKEND_URL}/api/orders/create`, payload, { headers });
+
+              if (orderRes.data.success) {
+                // Save address to database if user wants to save it and is logged in
+                if (saveAddress && token) {
+                  await saveAddressToDatabase(addressData);
+                }
+                
+                toast.success("Payment successful! Order placed.");
+                clearCart();
+                onSuccess && onSuccess(orderRes.data.order);
+                onClose && onClose();
+              } else {
+                toast.error("Order creation failed after payment");
+              }
+            } else {
+              toast.error("Payment verification failed");
+            }
+          } catch (err) {
+            console.error("Payment verification error", err);
+            toast.error("Payment verification failed. Please contact support.");
+          }
+        },
+        prefill: {
+          name: form.name,
+          email: form.email,
+          contact: form.phone,
+        },
+        theme: {
+          color: "#10b981", // Green color matching your theme
+        },
+        modal: {
+          ondismiss: function() {
+            setLoading(false);
+            toast.info("Payment cancelled");
+          }
+        }
       };
 
-      const headers = { "Content-Type": "application/json" };
-      if (token) headers.token = token;
+      const razorpay = new window.Razorpay(options);
+      razorpay.open();
+      setLoading(false);
       
-      const res = await axios.post(`${BACKEND_URL}/api/orders/create`, payload, { headers });
-
-      if (res.data.success) {
-        // Save address to database if user wants to save it and is logged in
-        if (saveAddress && token) {
-          await saveAddressToDatabase(addressData);
-        }
-        
-        toast.success("Order created successfully");
-        clearCart();
-        onSuccess && onSuccess(res.data.order);
-        onClose && onClose();
-      } else {
-        toast.error(res.data.message || "Failed to create order");
-      }
     } catch (err) {
-      console.error("Order creation error", err);
-      toast.error("Server error while creating order");
-    } finally {
+      console.error("Payment initialization error", err);
+      toast.error("Failed to initialize payment. Please try again.");
       setLoading(false);
     }
   };
@@ -485,6 +606,38 @@ export default function CheckoutModal({ items, total, onClose, onSuccess }) {
             <div className="mt-4 sm:mt-5 pt-4 sm:pt-5 border-t-2 border-gray-300 flex justify-between items-center">
               <div className="text-base sm:text-lg lg:text-xl font-bold text-gray-900">Subtotal</div>
               <div className="text-lg sm:text-xl lg:text-2xl font-bold text-green-600">₹{subtotal}</div>
+            </div>
+          </div>
+
+          {/* Payment Method */}
+          <div className="p-4 sm:p-5 lg:p-6 bg-white rounded-xl sm:rounded-2xl mb-5 sm:mb-6 border border-gray-200 shadow-sm">
+            <div className="mb-3 sm:mb-4 text-xs sm:text-sm font-semibold text-gray-700 uppercase tracking-wide">Payment Method</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("cod")}
+                className={`p-4 rounded-lg border-2 text-left transition-all ${
+                  paymentMethod === "cod"
+                    ? "border-green-600 bg-green-50 shadow-sm"
+                    : "border-gray-200 hover:border-green-300"
+                }`}
+              >
+                <div className="font-semibold text-gray-900">Cash on Delivery</div>
+                <div className="text-sm text-gray-500">Pay when the order arrives</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("online")}
+                className={`p-4 rounded-lg border-2 text-left transition-all ${
+                  paymentMethod === "online"
+                    ? "border-green-600 bg-green-50 shadow-sm"
+                    : "border-gray-200 hover:border-green-300"
+                }`}
+              >
+                <div className="font-semibold text-gray-900">Online (Razorpay)</div>
+                <div className="text-sm text-gray-500">UPI / Card / Netbanking</div>
+              </button>
             </div>
           </div>
 

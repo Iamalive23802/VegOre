@@ -1,6 +1,5 @@
-
 // Backend/controllers/userController.js
-import userModel from "../models/userModel.js";
+import prisma from "../config/db.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { OAuth2Client } from "google-auth-library";
@@ -36,24 +35,28 @@ const googleAuth = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid Google token" });
     }
 
-    let user = await userModel.findOne({ email });
+    let user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
-      user = await userModel.create({
-        name,
-        email,
-        googleId: sub,
-        picture,
-        role: "user",
+      user = await prisma.user.create({
+        data: {
+          name,
+          email,
+          googleId: sub,
+          picture,
+          role: "USER",
+        },
       });
     } else {
       if (user.picture !== picture) {
-        user.picture = picture;
-        await user.save();
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { picture },
+        });
       }
     }
 
-    const token = createToken(user._id, user.role);
+    const token = createToken(user.id, user.role);
 
     res.json({
       success: true,
@@ -81,20 +84,22 @@ const registerAdmin = async (req, res) => {
     if (!name || !email || !password)
       return res.status(400).json({ success: false, message: "All fields required" });
 
-    const exists = await userModel.findOne({ email });
+    const exists = await prisma.user.findUnique({ where: { email } });
     if (exists)
       return res.status(400).json({ success: false, message: "Admin already exists" });
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const admin = await userModel.create({
-      name,
-      email,
-      password: hashedPassword,
-      role: "admin",
+    const admin = await prisma.user.create({
+      data: {
+        name,
+        email,
+        password: hashedPassword,
+        role: "ADMIN",
+      },
     });
 
-    const token = createToken(admin._id, admin.role);
+    const token = createToken(admin.id, admin.role);
 
     res.json({ success: true, token, admin });
   } catch (err) {
@@ -112,15 +117,17 @@ const loginAdmin = async (req, res) => {
     if (!email || !password)
       return res.status(400).json({ success: false, message: "Email & password required" });
 
-    const admin = await userModel.findOne({ email, role: "admin" });
+    const admin = await prisma.user.findFirst({ 
+      where: { email, role: "ADMIN" } 
+    });
     if (!admin)
       return res.status(404).json({ success: false, message: "Admin not found" });
 
-    const match = await bcrypt.compare(password, admin.password);
+    const match = await bcrypt.compare(password, admin.password || "");
     if (!match)
       return res.status(401).json({ success: false, message: "Invalid password" });
 
-    const token = createToken(admin._id, admin.role);
+    const token = createToken(admin.id, admin.role);
 
     res.json({
       success: true,
@@ -142,9 +149,13 @@ const getAddresses = async (req, res) => {
     if (!token) return res.status(401).json({ success: false, message: "Not authorized" });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await userModel.findById(decoded.id).select("addresses");
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.id },
+      select: { addresses: true },
+    });
 
-    res.json({ success: true, addresses: user?.addresses || [] });
+    const addresses = user?.addresses ? (Array.isArray(user.addresses) ? user.addresses : []) : [];
+    res.json({ success: true, addresses });
   } catch (err) {
     console.error("GET ADDRESSES ERROR:", err);
     res.status(500).json({ success: false, message: err.message });

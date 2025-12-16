@@ -1,16 +1,30 @@
+import { PrismaClient } from "@prisma/client";
 
-
-import mongoose from "mongoose";
+const prisma = new PrismaClient({
+  log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
+});
 
 export const connectDB = async () => {
   try {
-    console.log("DEBUG MONGO_URI =>", process.env.MONGO_URI); // ✅ must print your URI
+    if (process.env.DATABASE_URL) {
+      // Extract database name from connection string for logging
+      const dbUrl = process.env.DATABASE_URL;
+      const dbMatch = dbUrl.match(/\/([^?]+)/);
+      const dbName = dbMatch ? decodeURIComponent(dbMatch[1]) : "unknown";
+      console.log("📊 Database URL configured");
+      console.log("📁 Database name:", dbName);
+      console.log("🔗 Host: localhost:5432");
+    } else {
+      console.log("⚠️  DATABASE_URL not set in .env file");
+    }
 
-    await mongoose.connect(process.env.MONGO_URI);
+    await prisma.$connect();
 
-    console.log("✅ MongoDB Connected Successfully");
+    console.log("✅ PostgreSQL Connected Successfully");
   } catch (error) {
-    console.log("❌ MongoDB Connection Error:", error.message);
+    console.log("❌ PostgreSQL Connection Error:", error.message);
     process.exit(1);
   }
 };
+
+export default prisma;

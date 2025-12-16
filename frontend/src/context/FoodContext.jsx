@@ -71,7 +71,8 @@ import axios from "axios";
 export const FoodContext = createContext();
 
 const FoodProvider = ({ children }) => {
-  const url = "https://vegore-backend.onrender.com"; // ✅ YOUR LIVE BACKEND
+  // ✅ USE ENV VARIABLE OR FALLBACK TO LOCALHOST FOR LOCAL DEVELOPMENT
+  const url = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
 
   const [dishes, setDishes] = useState({
     normal: { meals: [], salads: [], smoothies: [] },
@@ -88,17 +89,18 @@ const FoodProvider = ({ children }) => {
     };
 
     foods.forEach((item) => {
-      const section = item.section;
-      const category = item.category;
+      // Prisma enums are lowercase, but handle both cases
+      const section = (item.section || '').toLowerCase();
+      const category = (item.category || '').toLowerCase();
 
       if (formatted[section] && formatted[section][category]) {
         formatted[section][category].push({
-          id: item._id,
+          id: item.id, // Prisma uses 'id' (UUID), not '_id'
           name: item.name,
-          img: item.img,  // ✅ DIRECT CLOUDINARY IMAGE URL
+          img: item.img?.startsWith('http') ? item.img : `${url}/images/${item.img}`, // Handle both local and cloudinary URLs
           price: item.price,
-          nutrition: item.nutrition,
-          ingredients: item.ingredients,
+          nutrition: item.nutrition || {},
+          ingredients: item.ingredients || [],
         });
       }
     });

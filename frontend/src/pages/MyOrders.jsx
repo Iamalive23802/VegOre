@@ -16,14 +16,13 @@ const MyOrders = () => {
         return;
       }
 
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_URL}/api/orders/user`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
+      const res = await axios.get(`${BACKEND_URL}/api/orders/user`, {
+        headers: {
+          token,
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
       if (res.data.success) {
         setOrders(res.data.data);
@@ -52,12 +51,12 @@ const MyOrders = () => {
         <div className="space-y-6">
           {orders.map((order) => (
             <div
-              key={order._id}
+              key={order.id || order._id}
               className="border rounded-lg p-4 shadow-sm"
             >
               <div className="flex justify-between items-center mb-2">
                 <span className="font-semibold">
-                  Order ID: {order._id.slice(-6)}
+                  Order ID: {(order.id || order._id || "").toString().slice(-6)}
                 </span>
                 <span className="text-sm px-3 py-1 rounded-full bg-gray-100">
                   {order.status}
@@ -65,11 +64,11 @@ const MyOrders = () => {
               </div>
 
               <p className="text-sm text-gray-600">
-                Placed on: {new Date(order.createdAt).toLocaleDateString()}
+                Placed on: {order.createdAt ? new Date(order.createdAt).toLocaleDateString() : "N/A"}
               </p>
 
               <div className="mt-3">
-                {order.items.map((item, i) => (
+                {(order.items || []).map((item, i) => (
                   <div
                     key={i}
                     className="flex justify-between text-sm py-1"
@@ -77,7 +76,7 @@ const MyOrders = () => {
                     <span>
                       {item.name} × {item.qty}
                     </span>
-                    <span>₹{item.price * item.qty}</span>
+                    <span>₹{(item.price || 0) * (item.qty || 0)}</span>
                   </div>
                 ))}
               </div>

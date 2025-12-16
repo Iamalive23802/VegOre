@@ -72,11 +72,11 @@ import axios from "axios";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 
-const Login = () => {
+const Login = ({ url: propUrl }) => {
   const navigate = useNavigate();
 
-  // ✅ LIVE BACKEND FROM ENV (LOCAL + VERCEL)
-  const url = import.meta.env.VITE_BACKEND_URL;
+  // ✅ LIVE BACKEND FROM ENV (LOCAL + VERCEL) - Use prop if provided, otherwise env or fallback
+  const url = propUrl || import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
 
   const [data, setData] = useState({
     email: "",

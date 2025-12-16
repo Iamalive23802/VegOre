@@ -1,0 +1,157 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  googleId  String?  @default("")
+  picture   String?  @default("")
+  password  String?  @default("")
+  role      Role     @default(USER)
+  addresses Json?    @default("[]")
+  cartData  Json?    @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders         Order[]
+  subscriptions  Subscription[]
+
+  @@map("users")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model Food {
+  id          String   @id @default(uuid())
+  foodId      Int      @unique // The numeric ID from the original schema
+  name        String
+  img         String
+  price       Float
+  nutrition   Json     // { calories, protein, carbs, fat }
+  ingredients Json     // Array of strings
+  section     Section
+  category    Category
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orderItems        OrderItem[]
+  subscriptionItems SubscriptionItem[]
+
+  @@map("foods")
+}
+
+enum Section {
+  normal
+  vegan
+  jain
+}
+
+enum Category {
+  meals
+  salads
+  smoothies
+}
+
+model Order {
+  id             String        @id @default(uuid())
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name           String
+  email          String
+  phone          String
+  address        Json          // Address object
+  items          OrderItem[]
+  total          Float
+  status         OrderStatus   @default(pending)
+  paymentProvider String?
+  paymentId      String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id       String @id @default(uuid())
+  orderId  String
+  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dishId   String?
+  food     Food?  @relation(fields: [dishId], references: [id], onDelete: SetNull)
+  name     String
+  price    Float
+  qty      Int
+
+  @@map("order_items")
+}
+
+enum OrderStatus {
+  pending
+  paid
+  processing
+  shipped
+  delivered
+  cancelled
+}
+
+model Subscription {
+  id            String              @id @default(uuid())
+  userId        String?
+  user          User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  planType      String?
+  planName      String?
+  duration      Int?
+  dietType      String?
+  timeSlots     Json?               @default("[]")
+  selectedDishes SubscriptionItem[]
+  specialNotes  String?
+  userDetails   Json?               // User details object
+  basePrice     Float?
+  totalPrice    Float?
+  paymentStatus PaymentStatus       @default(pending)
+  orderId       String?
+  payment       Json?               @default("{}")
+  status        SubscriptionStatus  @default(active)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@map("subscriptions")
+}
+
+model SubscriptionItem {
+  id             String        @id @default(uuid())
+  subscriptionId String
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  dishId         String?
+  food           Food?         @relation(fields: [dishId], references: [id], onDelete: SetNull)
+  name           String
+  price          Float
+  qty            Int           @default(1)
+
+  @@map("subscription_items")
+}
+
+enum PaymentStatus {
+  pending
+  success
+  failed
+}
+
+enum SubscriptionStatus {
+  active
+  cancelled
+  completed
+}
+

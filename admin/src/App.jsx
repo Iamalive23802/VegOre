@@ -101,7 +101,7 @@ import "react-toastify/dist/ReactToastify.css";
 
 function App() {
   // ✅ LIVE BACKEND URL FROM ENV (Vercel / Local)
-  const url = import.meta.env.VITE_BACKEND_URL;
+  const url = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
 
   // ✅ Check if admin is logged in
   const isAuth = localStorage.getItem("adminToken");

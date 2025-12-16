@@ -4,7 +4,7 @@ import { useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { useSubscription } from "../../context/SubscriptionContext";
-import { CreditCard, Smartphone, Building2, Check, Loader2 } from "lucide-react";
+import { CreditCard, Smartphone, Building2, Wallet, Check, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
 
 export default function Payment() {
@@ -12,6 +12,29 @@ export default function Payment() {
   const { subscription, setSubscription } = useSubscription();
   const [selectedMethod, setSelectedMethod] = useState("card");
   const [processing, setProcessing] = useState(false);
+
+  const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+  const validateSubscriptionData = () => {
+    const { planType, planName, duration, dietType, selectedDishes, totalPrice } = subscription || {};
+    const missingCore =
+      !planType || !planName || !duration || !dietType || !selectedDishes || selectedDishes.length === 0;
+
+    if (missingCore) {
+      toast.error("Please complete your plan and menu selection before checkout.");
+      navigate("/subscription");
+      return false;
+    }
+
+    if (!totalPrice || totalPrice <= 0) {
+      toast.error("Total amount is missing. Please re-check your subscription.");
+      navigate("/subscription");
+      return false;
+    }
+
+    return true;
+  };
 
   // VALID PAYMENT METHODS ARRAY
   const paymentMethods = [
@@ -33,36 +56,165 @@ export default function Payment() {
       description: "Pay directly from your bank",
       icon: Building2,
     },
+    {
+      id: "cod",
+      name: "Cash on Delivery",
+      description: "Pay in cash when your meals arrive",
+      icon: Wallet,
+    },
   ];
 
-  // ✔ FIXED HANDLE PAYMENT FUNCTION
-  const handlePayment = async () => {
+  // Cash on Delivery handler
+  const handleCashOnDelivery = async () => {
+    if (!validateSubscriptionData()) return;
+
     setProcessing(true);
-    const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:4000";
-    const token = localStorage.getItem("token");
-
     try {
-      const orderId = `VEG${Date.now()}`;
-
       const payload = {
         ...subscription,
-        payment: { provider: selectedMethod, status: "success", orderId },
+        payment: {
+          provider: "cod",
+          status: "pending",
+        },
       };
 
       const headers = { "Content-Type": "application/json" };
       if (token) headers.token = token;
 
-      await axios.post(`${BACKEND_URL}/api/subscriptions/create`, payload, { headers });
+      const subRes = await axios.post(`${BACKEND_URL}/api/subscriptions/create`, payload, { headers });
 
-      setSubscription((prev) => ({ ...prev, orderId }));
-      toast.success("Subscription created successfully");
-      navigate("/subscription/success");
+      if (subRes.data.success) {
+        const created = subRes.data.subscription;
+        setSubscription((prev) => ({
+          ...prev,
+          paymentStatus: "pending",
+          orderId: created?.orderId || prev.orderId,
+        }));
+        toast.success("Order placed with Cash on Delivery.");
+        navigate("/subscription/success");
+      } else {
+        toast.error("Could not place COD order. Please try again.");
+      }
     } catch (err) {
-      console.error("Subscription create failed", err);
-      toast.error("Something went wrong while creating subscription.");
+      console.error("COD creation error", err);
+      toast.error("Failed to place COD order. Please try again.");
+    } finally {
+      setProcessing(false);
     }
+  };
 
-    setProcessing(false);
+  // Razorpay payment handler
+  const handlePayment = async () => {
+    if (!validateSubscriptionData()) return;
+
+    setProcessing(true);
+
+    try {
+      if (!window.Razorpay) {
+        toast.error("Payment gateway unavailable. Please try again later.");
+        setProcessing(false);
+        return;
+      }
+
+      // Step 1: Create Razorpay order
+      const razorpayOrderRes = await axios.post(
+        `${BACKEND_URL}/api/payment/create-order`,
+        {
+          amount: subscription.totalPrice,
+          currency: "INR",
+          receipt: `subscription_${Date.now()}`,
+          notes: {
+            planType: subscription.planType,
+            planName: subscription.planName,
+            duration: subscription.duration,
+          },
+        }
+      );
+
+      if (!razorpayOrderRes.data.success) {
+        toast.error("Failed to initialize payment");
+        setProcessing(false);
+        return;
+      }
+
+      const razorpayOrder = razorpayOrderRes.data.order;
+
+      // Step 2: Initialize Razorpay checkout
+      const options = {
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        name: "VegOre",
+        description: `Subscription: ${subscription.planName} (${subscription.duration} days)`,
+        order_id: razorpayOrder.id,
+        handler: async function (response) {
+          try {
+            // Step 3: Verify payment
+            const verifyRes = await axios.post(
+              `${BACKEND_URL}/api/payment/verify`,
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }
+            );
+
+            if (verifyRes.data.success && verifyRes.data.verified) {
+              // Step 4: Create subscription in database
+              const payload = {
+                ...subscription,
+                payment: {
+                  provider: "razorpay",
+                  status: "success",
+                  orderId: response.razorpay_order_id,
+                  paymentId: response.razorpay_payment_id,
+                },
+              };
+
+              const headers = { "Content-Type": "application/json" };
+              if (token) headers.token = token;
+
+              const subRes = await axios.post(`${BACKEND_URL}/api/subscriptions/create`, payload, { headers });
+
+              if (subRes.data.success) {
+                setSubscription((prev) => ({ ...prev, orderId: response.razorpay_order_id }));
+                toast.success("Payment successful! Subscription activated.");
+                navigate("/subscription/success");
+              } else {
+                toast.error("Subscription creation failed after payment");
+              }
+            } else {
+              toast.error("Payment verification failed");
+            }
+          } catch (err) {
+            console.error("Payment verification error", err);
+            toast.error("Payment verification failed. Please contact support.");
+          }
+        },
+        prefill: {
+          name: subscription.userDetails?.name || "",
+          email: subscription.userDetails?.email || "",
+          contact: subscription.userDetails?.phone || "",
+        },
+        theme: {
+          color: "#10b981",
+        },
+        modal: {
+          ondismiss: function() {
+            setProcessing(false);
+            toast.info("Payment cancelled");
+          }
+        }
+      };
+
+      const razorpay = new window.Razorpay(options);
+      razorpay.open();
+      
+    } catch (err) {
+      console.error("Payment initialization error", err);
+      toast.error("Failed to initialize payment. Please try again.");
+      setProcessing(false);
+    }
   };
 
   return (
@@ -129,7 +281,7 @@ export default function Payment() {
 
               {/* Pay Button */}
               <button
-                onClick={handlePayment}
+                onClick={selectedMethod === "cod" ? handleCashOnDelivery : handlePayment}
                 disabled={processing}
                 className={`w-full mt-8 py-4 rounded-xl font-bold text-lg flex justify-center items-center gap-3 ${
                   processing
@@ -143,7 +295,9 @@ export default function Payment() {
                     Processing Payment...
                   </>
                 ) : (
-                  <>Pay ₹{subscription.totalPrice}</>
+                  <>
+                    {selectedMethod === "cod" ? "Place COD Order" : `Pay ₹${subscription.totalPrice}`}
+                  </>
                 )}
               </button>
             </div>

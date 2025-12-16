@@ -1,6 +1,5 @@
 // Backend/controllers/orderController.js
-import OrderModel from "../models/orderModel.js";
-import userModel from "../models/userModel.js";
+import prisma from "../config/db.js";
 import jwt from "jsonwebtoken";
 
 /**
@@ -33,30 +32,44 @@ export const createOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "User address and contact required" });
     }
 
-    const order = await OrderModel.create({
-      user: userId,
-      name,
-      email,
-      phone,
-      address,
-      items,
-      total,
-      paymentProvider: payment?.provider,
-      paymentId: payment?.id,
-      status: payment?.status === "paid" ? "paid" : "pending",
+    const order = await prisma.order.create({
+      data: {
+        userId: userId || null,
+        name,
+        email,
+        phone,
+        address,
+        total: parseFloat(total),
+        status: payment?.status === "paid" ? "paid" : "pending",
+        paymentProvider: payment?.provider,
+        paymentId: payment?.id,
+        items: {
+          create: items.map((item) => ({
+            dishId: item.dishId || null,
+            name: item.name,
+            price: parseFloat(item.price),
+            qty: parseInt(item.qty),
+          })),
+        },
+      },
+      include: { items: true },
     });
 
     // Save address into user's addresses if logged in
     if (userId) {
-      const user = await userModel.findById(userId);
+      const user = await prisma.user.findUnique({ where: { id: userId } });
       if (user) {
+        const addresses = Array.isArray(user.addresses) ? user.addresses : [];
         // Avoid duplicate addresses
-        const exists = user.addresses?.some(
+        const exists = addresses.some(
           (ad) => ad.line1 === address.line1 && ad.postalCode === address.postalCode
         );
         if (!exists) {
-          user.addresses.push(address);
-          await user.save();
+          addresses.push(address);
+          await prisma.user.update({
+            where: { id: userId },
+            data: { addresses },
+          });
         }
       }
     }
@@ -74,9 +87,17 @@ export const listOrders = async (req, res) => {
     if (!token) return res.status(401).json({ success: false, message: "Not authorized" });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (decoded.role !== "admin") return res.status(403).json({ success: false, message: "Admin access only" });
+    if (decoded.role !== "ADMIN" && decoded.role !== "admin") return res.status(403).json({ success: false, message: "Admin access only" });
 
-    const orders = await OrderModel.find({}).sort({ createdAt: -1 }).populate("user", "name email");
+    const orders = await prisma.order.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        user: {
+          select: { name: true, email: true },
+        },
+        items: true,
+      },
+    });
     res.json({ success: true, data: orders });
   } catch (err) {
     console.error("LIST ORDERS ERROR:", err);
@@ -90,7 +111,11 @@ export const getOrdersForUser = async (req, res) => {
     if (!token) return res.status(401).json({ success: false, message: "Not authorized" });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const orders = await OrderModel.find({ user: decoded.id }).sort({ createdAt: -1 });
+    const orders = await prisma.order.findMany({
+      where: { userId: decoded.id },
+      orderBy: { createdAt: "desc" },
+      include: { items: true },
+    });
     res.json({ success: true, data: orders });
   } catch (err) {
     console.error("GET USER ORDERS ERROR:", err);

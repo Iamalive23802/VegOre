@@ -567,11 +567,35 @@ export default function Login() {
           autoClose: 2000,
         });
         
-        // Navigate and reload
-        navigate('/');
-        setTimeout(() => {
-          window.location.reload();
-        }, 100);
+        // Check if profile is complete for this email
+        const userEmail = response.data.user?.email || '';
+        const emailKey = userEmail || "guest";
+        const profileKey = `userProfile:${emailKey}`;
+        
+        const savedProfile = localStorage.getItem(profileKey);
+        
+        let hasCompleteProfile = false;
+        if (savedProfile) {
+          try {
+            const profile = JSON.parse(savedProfile);
+            // Only consider complete if all required fields are present
+            hasCompleteProfile = Boolean(profile.phone && profile.weight && profile.height);
+          } catch (e) {
+            // ignore parse errors
+          }
+        }
+        
+        // Redirect based on profile status - only redirect to home if profile is actually complete
+        if (hasCompleteProfile) {
+          // Profile is complete, go to home
+          navigate('/');
+          setTimeout(() => {
+            window.location.reload();
+          }, 100);
+        } else {
+          // Profile not complete, redirect to profile setup (even if skipped before)
+          navigate('/profile-setup');
+        }
       } else {
         console.error("❌ Backend returned success=false");
         toast.error(response.data.message || 'Login failed');
@@ -693,32 +717,34 @@ export default function Login() {
               ))}
             </div>
 
-            {/* Google Login Button */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="flex-1 h-px bg-gray-200"></div>
-                <span className="text-xs text-gray-400 font-medium uppercase tracking-wider">
-                  Sign in with
-                </span>
-                <div className="flex-1 h-px bg-gray-200"></div>
-              </div>
+            {/* Google Login Button - Only show if client ID is configured */}
+            {import.meta.env.VITE_GOOGLE_CLIENT_ID && import.meta.env.VITE_GOOGLE_CLIENT_ID !== 'your_google_client_id_here' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="flex-1 h-px bg-gray-200"></div>
+                  <span className="text-xs text-gray-400 font-medium uppercase tracking-wider">
+                    Sign in with
+                  </span>
+                  <div className="flex-1 h-px bg-gray-200"></div>
+                </div>
 
-              <div className="flex justify-center">
-                <div className="transform hover:scale-105 transition-transform duration-200">
-                  <GoogleLogin
-                    onSuccess={handleGoogleSuccess}
-                    onError={handleGoogleError}
-                    useOneTap={false}
-                    theme="outline"
-                    size="large"
-                    text="signin_with"
-                    shape="rectangular"
-                    width="320"
-                    auto_select={false}
-                  />
+                <div className="flex justify-center">
+                  <div className="transform hover:scale-105 transition-transform duration-200">
+                    <GoogleLogin
+                      onSuccess={handleGoogleSuccess}
+                      onError={handleGoogleError}
+                      useOneTap={false}
+                      theme="outline"
+                      size="large"
+                      text="signin_with"
+                      shape="rectangular"
+                      width="320"
+                      auto_select={false}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Terms & Privacy */}
             <p className="text-center text-xs text-gray-500 mt-8 leading-relaxed">

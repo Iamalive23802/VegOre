@@ -111,18 +111,6 @@ export default function NavBar() {
                 Subscription
               </Link>
 
-              {/* Dashboard Button */}
-              <Link
-                to="/dashboard"
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-                  isActive("/dashboard")
-                    ? "bg-green-600 text-white shadow-md"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
-              >
-                Dashboard
-              </Link>
-
               {/* Cart */}
               <Link 
                 to="/cart" 
@@ -179,6 +167,13 @@ export default function NavBar() {
                           <p className="text-sm font-semibold text-gray-900">{user.name}</p>
                           <p className="text-xs text-gray-500 truncate">{user.email}</p>
                         </div>
+                        <Link
+                          to="/dashboard"
+                          onClick={() => setShowProfileMenu(false)}
+                          className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors block"
+                        >
+                          Profile & Orders
+                        </Link>
                         <button
                           onClick={handleLogout}
                           className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2 mt-1"
@@ -275,6 +270,15 @@ export default function NavBar() {
                       <p className="text-xs text-gray-600 truncate">{user.email}</p>
                     </div>
                   </div>
+                  <div className="mt-3 flex gap-2">
+                    <Link
+                      to="/dashboard"
+                      onClick={closeMenu}
+                      className="flex-1 text-center py-2 bg-white border border-green-200 text-green-700 rounded-lg text-sm font-semibold hover:bg-green-50 transition-colors"
+                    >
+                      Profile & Orders
+                    </Link>
+                  </div>
                 </div>
               )}
 
@@ -307,17 +311,7 @@ export default function NavBar() {
                   Subscription
                 </Link>
 
-                <Link
-                  to="/dashboard"
-                  onClick={closeMenu}
-                  className={`block px-4 py-3 rounded-lg text-base font-medium transition-all duration-200 ${
-                    isActive("/dashboard")
-                      ? "bg-green-50 text-green-700"
-                      : "text-gray-700 hover:bg-gray-50"
-                  }`}
-                >
-                  Dashboard
-                </Link>
+                {/* Dashboard link removed from main mobile nav; accessible via profile section */}
               </nav>
 
               {/* Bottom Actions */}

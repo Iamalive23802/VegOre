@@ -1,5 +1,4 @@
-import SubscriptionModel from "../models/subscriptionModel.js";
-import userModel from "../models/userModel.js";
+import prisma from "../config/db.js";
 import jwt from "jsonwebtoken";
 
 export const createSubscription = async (req, res) => {
@@ -34,32 +33,45 @@ export const createSubscription = async (req, res) => {
       return res.status(400).json({ success: false, message: "Selected dishes required" });
     }
 
-    const subscription = await SubscriptionModel.create({
-      user: userId,
-      planType,
-      planName,
-      duration,
-      dietType,
-      timeSlots,
-      selectedDishes,
-      specialNotes,
-      userDetails,
-      basePrice,
-      totalPrice,
-      paymentStatus: payment?.status || "pending",
-      orderId: payment?.orderId || `SUB${Date.now()}`,
-      payment,
+    const subscription = await prisma.subscription.create({
+      data: {
+        userId: userId || null,
+        planType,
+        planName,
+        duration: duration ? parseInt(duration) : null,
+        dietType,
+        timeSlots: timeSlots || [],
+        specialNotes,
+        userDetails,
+        basePrice: basePrice ? parseFloat(basePrice) : null,
+        totalPrice: totalPrice ? parseFloat(totalPrice) : null,
+        paymentStatus: (() => {
+          const status = payment?.status?.toLowerCase();
+          return status === "success" || status === "failed" ? status : "pending";
+        })(),
+        orderId: payment?.orderId || `SUB${Date.now()}`,
+        payment: payment || {},
+        selectedDishes: {
+          create: selectedDishes.map((dish) => ({
+            dishId: dish.dishId || null,
+            name: dish.name,
+            price: parseFloat(dish.price),
+            qty: parseInt(dish.qty) || 1,
+          })),
+        },
+      },
+      include: { selectedDishes: true },
     });
-    console.log('SUBS CREATED:', subscription._id)
+    console.log('SUBS CREATED:', subscription.id)
 
     // Save address into user's addresses if logged in
     if (userId && userDetails) {
-      const user = await userModel.findById(userId);
+      const user = await prisma.user.findUnique({ where: { id: userId } });
       if (user) {
         const addr = {
           label: userDetails.label || "Home",
           name: userDetails.name || user.name,
-          phone: userDetails.phone || user.phone,
+          phone: userDetails.phone || "",
           line1: userDetails.address || "",
           line2: userDetails.line2 || "",
           city: userDetails.city || "",
@@ -68,10 +80,14 @@ export const createSubscription = async (req, res) => {
           country: userDetails.country || "India",
         };
 
-        const exists = user.addresses?.some((a) => a.line1 === addr.line1 && a.postalCode === addr.postalCode);
+        const addresses = Array.isArray(user.addresses) ? user.addresses : [];
+        const exists = addresses.some((a) => a.line1 === addr.line1 && a.postalCode === addr.postalCode);
         if (!exists) {
-          user.addresses.push(addr);
-          await user.save();
+          addresses.push(addr);
+          await prisma.user.update({
+            where: { id: userId },
+            data: { addresses },
+          });
         }
       }
     }
@@ -86,7 +102,15 @@ export const createSubscription = async (req, res) => {
 export const listSubscriptions = async (req, res) => {
   try {
     // admin only
-    const subs = await SubscriptionModel.find({}).sort({ createdAt: -1 }).populate("user", "name email");
+    const subs = await prisma.subscription.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        user: {
+          select: { name: true, email: true },
+        },
+        selectedDishes: true,
+      },
+    });
     res.json({ success: true, data: subs });
   } catch (err) {
     console.error("LIST SUBS ERROR:", err);
@@ -99,7 +123,11 @@ export const getUserSubscriptions = async (req, res) => {
     const token = req.headers.token || req.headers.authorization?.split(" ")[1];
     if (!token) return res.status(401).json({ success: false, message: "Not authorized" });
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const subs = await SubscriptionModel.find({ user: decoded.id }).sort({ createdAt: -1 });
+    const subs = await prisma.subscription.findMany({
+      where: { userId: decoded.id },
+      orderBy: { createdAt: "desc" },
+      include: { selectedDishes: true },
+    });
     res.json({ success: true, data: subs });
   } catch (err) {
     console.error("GET USER SUBS ERROR:", err);
@@ -110,7 +138,15 @@ export const getUserSubscriptions = async (req, res) => {
 export const getSubscriptionById = async (req, res) => {
   try {
     const { id } = req.params;
-    const sub = await SubscriptionModel.findById(id).populate("user", "name email");
+    const sub = await prisma.subscription.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: { name: true, email: true },
+        },
+        selectedDishes: true,
+      },
+    });
     if (!sub) return res.status(404).json({ success: false, message: "Subscription not found" });
     res.json({ success: true, data: sub });
   } catch (err) {
@@ -124,10 +160,14 @@ export const updateSubscriptionStatus = async (req, res) => {
     const { id } = req.params;
     const { status, paymentStatus } = req.body;
     const updates = {};
-    if (status) updates.status = status;
-    if (paymentStatus) updates.paymentStatus = paymentStatus;
+    if (status) updates.status = status.toLowerCase();
+    if (paymentStatus) updates.paymentStatus = paymentStatus.toLowerCase();
 
-    const sub = await SubscriptionModel.findByIdAndUpdate(id, updates, { new: true });
+    const sub = await prisma.subscription.update({
+      where: { id },
+      data: updates,
+      include: { selectedDishes: true },
+    });
     if (!sub) return res.status(404).json({ success: false, message: "Subscription not found" });
     res.json({ success: true, data: sub });
   } catch (err) {

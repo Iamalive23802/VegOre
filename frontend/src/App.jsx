@@ -41,6 +41,7 @@ import {
   // user subscriptions
   UserSubscriptions,
 } from "./pages/Subscription";
+import ProfileSetup from "./pages/ProfileSetup";
 
 // Admin
 import AdminApp from "./admin/AdminApp";
@@ -81,6 +82,9 @@ export default function App() {
                 <Route path="/subscription/payment" element={<Payment />} />
                 <Route path="/subscription/success" element={<SubscriptionSuccess />} />
                 <Route path="/subscription/list" element={<UserSubscriptions />} />
+
+                {/* profile setup */}
+                <Route path="/profile-setup" element={<ProfileSetup />} />
 
                 {/* dashboard */}
                 <Route path="/dashboard" element={<Dashboard />} />
